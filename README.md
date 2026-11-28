@@ -28,6 +28,8 @@ $env:APP_PORT=8080; docker compose up -d    # PowerShell
 
 Laravel в контейнере использует `.env`, созданный из `.env.example` при сборке образа.
 Локальный `.env` в Laravel не передается. Compose может прочитать из него `APP_PORT`.
+`APP_KEY` в образе пустой: ключ создается при первом старте контейнера и хранится
+в томе рядом с базой (`/data/app.key`), поэтому у каждой установки свой ключ.
 
 ### Остановка и данные
 
@@ -36,8 +38,9 @@ docker compose down      # остановить, база в томе сохра
 docker compose down -v   # остановить и удалить том со всеми бронями
 ```
 
-База хранится в томе `<имя папки>_db-data`, обычно `mini-booking_db-data`.
-Она сохраняется при `down` и `up` и при пересборке образа.
+База и `APP_KEY` хранятся в томе `<имя папки>_db-data`, обычно `mini-booking_db-data`.
+Они сохраняются при `down` и `up` и при пересборке образа. После `down -v` следующий
+старт создаст новую базу и новый ключ.
 
 ### Seeder и тесты
 
@@ -54,6 +57,28 @@ docker compose exec app php artisan test      # SQLite в памяти, база
 Код копируется в образ при сборке. После изменений пересоберите образ командой
 `docker compose up -d --build`. Сервер `php artisan serve` в контейнере подходит
 только для локального демо.
+
+## CI/CD (GitHub Actions)
+
+Workflow `.github/workflows/ci.yml` запускается на каждый pull request и push в `main`:
+собирает образ по `Dockerfile`, проверяет, что в образе нет `APP_KEY`, выполняет
+`php artisan test` внутри образа (SQLite в памяти, временный ключ), затем запускает
+контейнер обычным `docker/start.sh` и проверяет `/` и `/api/slots` на `127.0.0.1`.
+
+Только при push в `main` и только после успешных проверок тот же образ публикуется
+в GitHub Container Registry с тегами SHA коммита и `latest`. Тег `latest` обновляется,
+если этот SHA все еще совпадает с последним коммитом `main`.
+
+Готовый образ для Docker-демо, без сборки:
+
+```bash
+docker run -d --init -p 127.0.0.1:8000:8000 -v mini-booking-data:/data ghcr.io/vadzzim/mini-booking:latest
+```
+
+Вместо `latest` можно указать SHA коммита. Новый пакет в GHCR закрыт по умолчанию.
+Для закрытого пакета сначала нужен `docker login ghcr.io` с именем пользователя GitHub
+и токеном classic PAT с правом `read:packages`. Владелец может сделать пакет публичным
+в его настройках на GitHub, тогда вход не нужен.
 
 ## Зависимости
 
@@ -222,7 +247,9 @@ php artisan test
 - `resources/js/api.js` — все запросы к API; `resources/js/time.js` — работа с датами;
 - `tests/Feature/BookingTest.php` — обязательные feature-тесты;
 - `Dockerfile`, `docker-compose.yml`, `docker/start.sh`, `.dockerignore` — запуск в Docker
-  (сборка образа, том для базы, подготовка базы при старте, исключения из образа).
+  (сборка образа, том для базы и ключа, подготовка базы и `APP_KEY` при старте,
+  исключения из образа);
+- `.github/workflows/ci.yml` — CI/CD: сборка, тесты и smoke-проверка образа, публикация в GHCR.
 
 ## Известные ограничения
 

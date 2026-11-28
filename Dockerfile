@@ -30,12 +30,10 @@ COPY --from=assets /app/public/build ./public/build
 
 # The SQLite file lives in the volume mounted at /data. The path goes into .env,
 # not ENV: `php artisan serve` does not pass container variables to the server.
-# The key is generated per build: the app stores nothing encrypted with it,
-# so a new key after a rebuild only resets sessions.
+# APP_KEY stays empty in the image: docker/start.sh sets it on container start.
 RUN cp .env.example .env \
     && echo "DB_DATABASE=/data/database.sqlite" >> .env \
     && composer dump-autoload --optimize \
-    && php artisan key:generate \
     && mkdir -p /data
 
 EXPOSE 8000
