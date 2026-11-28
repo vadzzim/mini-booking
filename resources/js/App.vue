@@ -4,6 +4,7 @@ import Button from 'primevue/button';
 import ConfirmDialog from 'primevue/confirmdialog';
 import DatePicker from 'primevue/datepicker';
 import Message from 'primevue/message';
+import ProgressSpinner from 'primevue/progressspinner';
 import Tag from 'primevue/tag';
 import Toast from 'primevue/toast';
 import { useConfirm } from 'primevue/useconfirm';
@@ -25,6 +26,14 @@ const slots = ref([]);
 const selectedDate = ref(null); // local Date from the date picker
 const bookingSlot = ref(null);
 const bookingDialogVisible = ref(false);
+const loading = ref(false);
+const cancellingId = ref(null); // booking whose cancel request is running
+// Failed steps as { message, retryLabel, retry }, kept apart so one cannot hide
+// the other. Retry repeats only the failed step: after the server has confirmed
+// a booking or a cancel, only the list is reloaded.
+const loadFailure = ref(null);
+const cancelFailure = ref(null);
+const failures = computed(() => [loadFailure.value, cancelFailure.value].filter(Boolean));
 
 const selectedDay = computed(() => (selectedDate.value ? dateToKey(selectedDate.value) : null));
 const daySlots = computed(() => slots.value.filter((slot) => dayKey(slot.starts_at) === selectedDay.value));
@@ -34,8 +43,37 @@ const freeCount = computed(() => daySlots.value.filter((slot) => slot.status ===
 const minDate = computed(() => (slots.value.length ? keyToDate(dayKey(slots.value[0].starts_at)) : null));
 const maxDate = computed(() => (slots.value.length ? keyToDate(dayKey(slots.value.at(-1).starts_at)) : null));
 
-async function loadSlots() {
-    slots.value = await fetchSlots();
+let lastLoad = 0;
+
+// failedMessage explains what the user should know if the refresh fails.
+async function loadSlots(failedMessage = 'Не удалось загрузить расписание.') {
+    const load = ++lastLoad;
+    loading.value = true;
+    loadFailure.value = null;
+
+    try {
+        const data = await fetchSlots();
+
+        // A newer refresh has started meanwhile: its answer is fresher.
+        if (load !== lastLoad) {
+            return;
+        }
+
+        slots.value = data;
+    } catch (error) {
+        if (load === lastLoad) {
+            loadFailure.value = {
+                message: `${failedMessage} ${error.message}`,
+                retryLabel: 'Обновить расписание',
+                retry: () => loadSlots(failedMessage),
+            };
+        }
+        return;
+    } finally {
+        if (load === lastLoad) {
+            loading.value = false;
+        }
+    }
 
     // On first load show the nearest day that still has upcoming slots.
     if (!selectedDate.value && slots.value.length) {
@@ -49,8 +87,22 @@ function openBooking(slot) {
     bookingDialogVisible.value = true;
 }
 
+// bookingId is null if the 201 response body could not be read.
 async function onBooked(bookingId) {
-    toast.add({ severity: 'success', summary: 'Слот забронирован', detail: `Номер брони: ${bookingId}`, life: 4000 });
+    // The server has confirmed the booking: show it at once, even if the refresh fails.
+    const slot = slots.value.find((item) => item.id === bookingSlot.value.id);
+    if (slot) {
+        slot.status = 'booked';
+        slot.booking_id = bookingId;
+    }
+
+    const number = bookingId ? `№${bookingId} ` : '';
+    toast.add({ severity: 'success', summary: 'Слот забронирован', detail: `Бронь ${number}создана.`, life: 4000 });
+    await loadSlots(`Бронь ${number}создана, но расписание не обновилось.`);
+}
+
+async function onConflict(message) {
+    toast.add({ severity: 'warn', summary: 'Слот недоступен', detail: message, life: 6000 });
     await loadSlots();
 }
 
@@ -61,12 +113,46 @@ function confirmCancel(slot) {
         defaultFocus: 'reject',
         rejectProps: { label: 'Не отменять', severity: 'secondary', outlined: true },
         acceptProps: { label: 'Отменить бронь', severity: 'danger' },
-        accept: async () => {
-            await cancelBooking(slot.booking_id);
-            toast.add({ severity: 'info', summary: 'Бронь отменена', life: 4000 });
-            await loadSlots();
-        },
+        accept: () => cancel(slot.booking_id),
     });
+}
+
+// One cancel at a time: the other cancel buttons are disabled meanwhile.
+async function cancel(bookingId) {
+    if (cancellingId.value) {
+        return;
+    }
+
+    cancellingId.value = bookingId;
+    cancelFailure.value = null;
+
+    try {
+        await cancelBooking(bookingId);
+        toast.add({ severity: 'info', summary: 'Бронь отменена', life: 4000 });
+    } catch (error) {
+        if (error.status !== 404) {
+            cancelFailure.value = {
+                message: `Бронь не отменена. ${error.message}`,
+                retryLabel: 'Повторить отмену',
+                retry: () => cancel(bookingId),
+            };
+            return;
+        }
+
+        // Cancelled earlier, e.g. in another tab: the booking is gone all the same.
+        toast.add({ severity: 'warn', summary: 'Бронь уже отменена', detail: 'Её отменили раньше, например в другой вкладке.', life: 6000 });
+    } finally {
+        cancellingId.value = null;
+    }
+
+    // The booking no longer exists: show it at once, even if the refresh fails.
+    const slot = slots.value.find((item) => item.booking_id === bookingId);
+    if (slot) {
+        slot.booking_id = null;
+        slot.status = slot.status === 'past' ? 'past' : 'free';
+    }
+
+    await loadSlots('Бронь отменена, но расписание не обновилось.');
 }
 
 onMounted(loadSlots);
@@ -75,7 +161,12 @@ onMounted(loadSlots);
 <template>
     <Toast position="bottom-center" :breakpoints="{ '640px': { width: 'calc(100vw - 2rem)' } }" />
     <ConfirmDialog :draggable="false" :style="{ width: '26rem', maxWidth: 'calc(100vw - 2rem)' }" />
-    <BookingDialog v-model:visible="bookingDialogVisible" :time-slot="bookingSlot" @booked="onBooked" />
+    <BookingDialog
+        v-model:visible="bookingDialogVisible"
+        :time-slot="bookingSlot"
+        @booked="onBooked"
+        @conflict="onConflict"
+    />
 
     <main class="page">
         <header class="page__header">
@@ -96,7 +187,19 @@ onMounted(loadSlots);
                     fluid
                 />
             </div>
-            <Button label="Обновить" severity="secondary" outlined @click="loadSlots" />
+            <Button label="Обновить" severity="secondary" outlined :loading="loading" @click="loadSlots()" />
+        </div>
+
+        <Message v-for="failure in failures" :key="failure.retryLabel" class="failure" severity="error">
+            <div class="failure__body">
+                <span>{{ failure.message }}</span>
+                <Button :label="failure.retryLabel" severity="danger" size="small" @click="failure.retry()" />
+            </div>
+        </Message>
+
+        <div v-if="loading && !slots.length" class="initial-loading" role="status">
+            <ProgressSpinner style="width: 2rem; height: 2rem" stroke-width="6" />
+            <span>Загружаем расписание…</span>
         </div>
 
         <section v-if="selectedDay" aria-labelledby="day-heading">
@@ -125,6 +228,8 @@ onMounted(loadSlots);
                             :aria-label="`Отменить бронь ${slotRange(slot)}`"
                             severity="danger"
                             outlined
+                            :loading="cancellingId === slot.booking_id"
+                            :disabled="cancellingId !== null"
                             @click="confirmCancel(slot)"
                         />
                     </div>
@@ -177,6 +282,25 @@ body {
 
 .toolbar__date label {
     font-weight: 600;
+}
+
+.failure {
+    margin-bottom: 1rem;
+}
+
+.failure__body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+}
+
+.initial-loading {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    color: var(--p-text-muted-color);
 }
 
 .day__header {
