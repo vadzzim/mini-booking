@@ -1,0 +1,33 @@
+// Russian texts for PrimeVue components (date picker, dialogs).
+export default {
+    accept: 'Да',
+    reject: 'Нет',
+    cancel: 'Отмена',
+    clear: 'Очистить',
+    today: 'Сегодня',
+    firstDayOfWeek: 1,
+    dateFormat: 'dd.mm.yy',
+    dayNames: ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'],
+    dayNamesShort: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'],
+    dayNamesMin: ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'],
+    monthNames: [
+        'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+        'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь',
+    ],
+    monthNamesShort: ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'],
+    chooseDate: 'Выбрать дату',
+    chooseMonth: 'Выбрать месяц',
+    chooseYear: 'Выбрать год',
+    prevMonth: 'Предыдущий месяц',
+    nextMonth: 'Следующий месяц',
+    prevYear: 'Предыдущий год',
+    nextYear: 'Следующий год',
+    prevDecade: 'Предыдущее десятилетие',
+    nextDecade: 'Следующее десятилетие',
+    weekHeader: 'Нед',
+    aria: {
+        close: 'Закрыть',
+        previous: 'Назад',
+        next: 'Вперёд',
+    },
+};
