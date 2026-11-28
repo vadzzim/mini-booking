@@ -21,4 +21,10 @@ class Slot extends Model
     {
         return $this->hasOne(Booking::class);
     }
+
+    // A slot that starts now or earlier can no longer be booked.
+    public function isPast(): bool
+    {
+        return $this->starts_at->lte(now());
+    }
 }
