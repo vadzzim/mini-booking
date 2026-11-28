@@ -3,6 +3,58 @@
 Бронирование одной переговорной комнаты по часовым слотам (09:00–18:00, каждый день).
 Тестовое задание: Laravel 11 + SQLite (JSON API) и Vue 3 + PrimeVue (одна страница) в одном репозитории.
 
+Проект можно запустить в Docker одной командой или локально с PHP, Composer и Node.js.
+Локальный запуск описан в разделах от «Зависимости» до «Тесты».
+
+## Запуск в Docker
+
+Вариант для локального демо. Laravel и собранный фронтенд работают в одном контейнере,
+база SQLite хранится в томе Docker. Нужен Docker с командой `docker compose`.
+PHP, Composer и Node.js на хосте не нужны. Команды выполняются из корня репозитория.
+
+```bash
+docker compose up -d --build
+```
+
+Приложение откроется по адресу http://127.0.0.1:8000. При первом запуске контейнер
+создает базу, выполняет миграции и Seeder. Первая сборка занимает несколько минут.
+
+Если порт 8000 занят, задайте другой через `APP_PORT`.
+
+```bash
+APP_PORT=8080 docker compose up -d          # bash
+$env:APP_PORT=8080; docker compose up -d    # PowerShell
+```
+
+Laravel в контейнере использует `.env`, созданный из `.env.example` при сборке образа.
+Локальный `.env` в Laravel не передается. Compose может прочитать из него `APP_PORT`.
+
+### Остановка и данные
+
+```bash
+docker compose down      # остановить, база в томе сохранится
+docker compose down -v   # остановить и удалить том со всеми бронями
+```
+
+База хранится в томе `<имя папки>_db-data`, обычно `mini-booking_db-data`.
+Она сохраняется при `down` и `up` и при пересборке образа.
+
+### Seeder и тесты
+
+```bash
+docker compose exec app php artisan db:seed   # добавить недостающие слоты
+docker compose exec app php artisan test      # SQLite в памяти, база в томе не меняется
+```
+
+Миграции и Seeder выполняются и при каждом старте контейнера. Повтор безопасен,
+брони сохраняются.
+
+### Пересборка
+
+Код копируется в образ при сборке. После изменений пересоберите образ командой
+`docker compose up -d --build`. Сервер `php artisan serve` в контейнере подходит
+только для локального демо.
+
 ## Зависимости
 
 - PHP 8.2+ с расширениями `pdo_sqlite`, `sqlite3`, `mbstring`, `openssl`, `fileinfo`,
@@ -168,7 +220,9 @@ php artisan test
   `app/Http/Resources/SlotResource.php` — API;
 - `resources/js/App.vue`, `components/BookingDialog.vue` — страница (Composition API, `<script setup>`);
 - `resources/js/api.js` — все запросы к API; `resources/js/time.js` — работа с датами;
-- `tests/Feature/BookingTest.php` — обязательные feature-тесты.
+- `tests/Feature/BookingTest.php` — обязательные feature-тесты;
+- `Dockerfile`, `docker-compose.yml`, `docker/start.sh`, `.dockerignore` — запуск в Docker
+  (сборка образа, том для базы, подготовка базы при старте, исключения из образа).
 
 ## Известные ограничения
 

@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    # Forwards the stop signal to Laravel so the container stops right away.
+    init: true
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    volumes:
+      - db-data:/data
+
+volumes:
+  db-data:
